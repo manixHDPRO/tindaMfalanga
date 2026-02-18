@@ -1,0 +1,46 @@
+diff --git a/node_modules/next/dist/build/load-entrypoint.js b/node_modules/next/dist/build/load-entrypoint.js
+index 4ac0c11..7d7b4bb 100644
+--- a/node_modules/next/dist/build/load-entrypoint.js
++++ b/node_modules/next/dist/build/load-entrypoint.js
+@@ -48,7 +48,8 @@ async function loadEntrypoint(entrypoint, replacements, injections, imports) {
+     // Replace all the template variables with the actual values. If a template
+     // variable is missing, throw an error.
+     file = file.replaceAll(new RegExp(`${Object.keys(replacements).map((k)=>`"${k}"`).join("|")}`, "g"), (match)=>{
+-        const key = JSON.parse(match);
++        let key;
++        try { key = JSON.parse(match); } catch { return match; }
+         if (!(key in replacements)) {
+             throw new Error(`Invariant: Unexpected template variable ${key}`);
+         }
+diff --git a/node_modules/next/dist/build/webpack/loaders/next-app-loader.js b/node_modules/next/dist/build/webpack/loaders/next-app-loader.js
+index 6376e12..d4e0731 100644
+--- a/node_modules/next/dist/build/webpack/loaders/next-app-loader.js
++++ b/node_modules/next/dist/build/webpack/loaders/next-app-loader.js
+@@ -347,7 +347,13 @@ const nextAppLoader = async function nextAppLoader() {
+     const buildInfo = (0, _getmodulebuildinfo.getModuleBuildInfo)(this._module);
+     const collectedAsyncImports = [];
+     const page = name.replace(/^app/, "");
+-    const middlewareConfig = JSON.parse(Buffer.from(middlewareConfigBase64, "base64").toString());
++    let middlewareConfig;
++    try {
++        const middlewareConfigStr = (middlewareConfigBase64 && middlewareConfigBase64.length > 0) ? Buffer.from(middlewareConfigBase64, "base64").toString() : "{}";
++        middlewareConfig = JSON.parse(middlewareConfigStr);
++    } catch (e) {
++        middlewareConfig = {};
++    }
+     buildInfo.route = {
+         page,
+         absolutePagePath: createAbsolutePath(appDir, pagePath),
+diff --git a/node_modules/next/dist/build/webpack/loaders/next-flight-client-entry-loader.js b/node_modules/next/dist/build/webpack/loaders/next-flight-client-entry-loader.js
+index a0aebde..01bd1c8 100644
+--- a/node_modules/next/dist/build/webpack/loaders/next-flight-client-entry-loader.js
++++ b/node_modules/next/dist/build/webpack/loaders/next-flight-client-entry-loader.js
+@@ -19,7 +19,7 @@ function transformSource() {
+             modules
+         ] : [];
+     }
+-    const code = modules.map((x)=>JSON.parse(x))// Filter out CSS files in the SSR compilation
++    const code = modules.map((x)=>{ try { return JSON.parse(x); } catch { return null; } }).filter(Boolean)// Filter out CSS files in the SSR compilation
+     .filter(({ request })=>isServer ? !_utils.regexCSS.test(request) : true).map(({ request, ids })=>{
+         const importPath = JSON.stringify(request.startsWith(_constants.BARREL_OPTIMIZATION_PREFIX) ? request.replace(":", "!=!") : request);
+         // When we cannot determine the export names, we use eager mode to include the whole module.

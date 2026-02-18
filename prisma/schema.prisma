@@ -1,0 +1,251 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      String   @default("CAISSIER") // ADMIN, SUPERVISEUR, CAISSIER, COMPTABLE, AUDITEUR
+  phone     String?
+  isActive  Boolean  @default(true)
+  agencyId  String?
+  agency    Agency?  @relation(fields: [agencyId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  cashBoxes CashBox[]
+  transfersTransferts Transfert[] @relation("AgentTransferts")
+  colisCreated   Colis[] @relation("AgentColis")
+  auditLogs      AuditLog[]
+}
+
+model Agency {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  address   String
+  city      String
+  country   String   @default("RDC")
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users     User[]
+  clients   Client[]
+  transferts Transfert[]
+  colis     Colis[]
+  cashBoxes CashBox[]
+  tariffs   Tariff[]
+}
+
+model Client {
+  id           String   @id @default(cuid())
+  firstName    String
+  lastName     String
+  phone        String
+  email        String?
+  idType       String   // Carte d'identité, Passeport, etc.
+  idNumber     String
+  address      String?
+  city         String?
+  country      String   @default("RDC")
+  isVerified   Boolean  @default(false)
+  isBlocked    Boolean  @default(false)
+  blockReason  String?
+  agencyId     String?
+  agency       Agency?  @relation(fields: [agencyId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  transfertsExpediteur Transfert[] @relation("Expediteur")
+  transfertsBeneficiaire Transfert[] @relation("Beneficiaire")
+  colisExpediteur Colis[] @relation("ExpediteurColis")
+  colisDestinataire Colis[] @relation("DestinataireColis")
+  notifications PreferenceNotification[]
+  @@index([agencyId])
+}
+
+model PreferenceNotification {
+  id       String  @id @default(cuid())
+  clientId String
+  client   Client  @relation(fields: [clientId], references: [id])
+  channel  String  @default("SMS") // SMS, WHATSAPP
+  phone    String
+  whatsappId String?
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([clientId, channel])
+}
+
+model Transfert {
+  id                     String        @id @default(cuid())
+  reference              String        @unique
+  cashMovements          CashMovement[]
+  expediteurId           String
+  expediteur             Client        @relation("Expediteur", fields: [expediteurId], references: [id])
+  beneficiaireId         String
+  beneficiaire           Client        @relation("Beneficiaire", fields: [beneficiaireId], references: [id])
+  amount                 Float
+  currency               String        @default("CDF")
+  fee                    Float
+  totalPaid              Float
+  status                 String        @default("BROUILLON") // BROUILLON, VALIDE, EMIS, DISPONIBLE, RETIRE, ANNULE, REMBOURSE, LITIGE
+  agencyId               String
+  agency                 Agency        @relation(fields: [agencyId], references: [id])
+  agentId                String
+  agent                  User          @relation("AgentTransferts", fields: [agentId], references: [id])
+  cashBoxId              String?
+  cashBox                CashBox?      @relation(fields: [cashBoxId], references: [id])
+  secretCode             String?
+  notes                  String?
+  withdrawCurrency       String?       // Devise du retrait (USD, ZAR, EUR...)
+  withdrawAmount         Float?        // Montant effectivement versé au bénéficiaire
+  exchangeRateAtWithdrawal Float?      // Taux utilisé: 1 [currency] = rate [withdrawCurrency]
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  withdrawnAt            DateTime?
+  notifications          Notification[]
+  @@index([agencyId, createdAt])
+  @@index([agencyId, status])
+}
+
+model ExchangeRate {
+  id         String   @id @default(cuid())
+  currency  String   @unique  // USD, ZAR, EUR...
+  rateToCdf Float    // 1 [currency] = rateToCdf CDF (ex: 1 USD = 2500 CDF)
+  updatedAt DateTime @updatedAt
+}
+
+model Colis {
+  id              String    @id @default(cuid())
+  trackingCode    String    @unique
+  cashMovements   CashMovement[]
+  expediteurId    String
+  expediteur      Client    @relation("ExpediteurColis", fields: [expediteurId], references: [id])
+  destinataireId  String
+  destinataire    Client    @relation("DestinataireColis", fields: [destinataireId], references: [id])
+  weight         Float     // kg
+  dimensions     String?   // LxPxH
+  declaredValue  Float?
+  nature         String?   // Contenu
+  fee            Float
+  status         String @default("ENREGISTRE") // ENREGISTRE, EN_TRANSIT, ARRIVE, PRET_A_RETIRER, RETIRE, INCIDENT
+  agencyId       String
+  agency         Agency    @relation(fields: [agencyId], references: [id])
+  agentId        String
+  agent          User      @relation("AgentColis", fields: [agentId], references: [id])
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  arrivedAt      DateTime?
+  withdrawnAt    DateTime?
+  notifications  Notification[]
+  @@index([agencyId, createdAt])
+  @@index([agencyId, status])
+}
+
+model CashBox {
+  id                String   @id @default(cuid())
+  code              String   @unique
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  agencyId          String
+  agency            Agency   @relation(fields: [agencyId], references: [id])
+  openAmount        Float
+  currentAmount     Float
+  status            String   @default("FERMEE") // OUVERTE, FERMEE
+  openedAt          DateTime?
+  closedAt          DateTime?
+  closedAmount      Float?   // Montant compté physiquement à la fermeture
+  discrepancyAmount Float?   // Écart (compté - théorique)
+  discrepancyNote   String?  // Motif si écart
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  transferts        Transfert[]
+  movements         CashMovement[]
+}
+
+model CashMovement {
+  id          String    @id @default(cuid())
+  cashBoxId   String
+  cashBox     CashBox   @relation(fields: [cashBoxId], references: [id])
+  type        String    // ENTREE, SORTIE, ALIMENTATION, RETRAIT, TRANSFERT_ENVOI, TRANSFERT_RETRAIT, COLIS
+  amount      Float
+  reason      String
+  reference   String?
+  transfertId String?
+  transfert   Transfert? @relation(fields: [transfertId], references: [id])
+  colisId     String?
+  colis       Colis?    @relation(fields: [colisId], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+model Tariff {
+  id          String   @id @default(cuid())
+  agencyId    String
+  agency      Agency   @relation(fields: [agencyId], references: [id])
+  type        String   // TRANSFERT, COLIS
+  minAmount   Float?
+  maxAmount   Float?
+  minWeight   Float?
+  maxWeight   Float?
+  rate        Float
+  fixedFee    Float?
+  currency    String   @default("CDF")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  type        String   // TRANSFERT_CREE, COLIS_ARRIVE, etc.
+  channel     String   // SMS, WHATSAPP
+  recipient   String
+  content     String
+  reference   String?
+  status      String   @default("EN_ATTENTE") // EN_ATTENTE, ENVOYE, LIVRE, ECHOUE
+  errorMessage String?
+  sentAt      DateTime?
+  transfertId String?
+  transfert   Transfert? @relation(fields: [transfertId], references: [id])
+  colisId     String?
+  colis       Colis?   @relation(fields: [colisId], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// Permissions liées aux menus - chaque rôle a les droits qu'il peut voir
+model RolePermission {
+  id             String   @id @default(cuid())
+  role           String   // ADMIN, SUPERVISEUR, CAISSIER, COMPTABLE, AUDITEUR
+  permissionCode String   // VIEW_CLIENTS, VIEW_TRANSFERTS, VIEW_COLIS, etc.
+  @@unique([role, permissionCode])
+  @@index([role])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
